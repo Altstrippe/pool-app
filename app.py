@@ -7,15 +7,11 @@ from datetime import datetime
 # --- NAVIGATION & PREMIUM-DESIGN (NUR BRANDING AUSBLENDEN) ---
 st.set_page_config(page_title="Bio-Pool Manager", layout="wide")
 
-# Dieses CSS ist jetzt "handy-sicher"
 hide_style = """
     <style>
-    /* Versteckt das Drei-Punkt-Menü oben rechts und den Footer unten */
     #MainMenu {visibility: hidden;}
     footer {visibility: hidden;}
-    /* Versteckt den Deploy-Button oben rechts */
     [data-testid="stAppDeployButton"] {display: none;}
-    /* Versteckt die bunte Linie ganz oben */
     [data-testid="stHeaderDecoration"] {display: none;}
     </style>
 """
@@ -249,15 +245,28 @@ elif page == "📝 Eingabe Tätigkeiten":
             active_robby = pd.read_sql_query("SELECT id, name FROM devices WHERE type='robby' AND is_active=1", conn)
             if not active_robby.empty:
                 st.info(f"Aktiver Roboter: {active_robby['name'].values[0]}")
-                modus = st.radio("Reinigungsprogramm", ["Wand", "Boden", "Wand und Boden", "Treppe"])
-                anzahl = st.number_input("Anzahl der Durchgänge", min_value=1, value=1)
-                robby_time_str = st.text_input("Neuer interner Robby-Zählerstand (Format hhh:mm:ss)", "000:00:00")
                 
-                if st.button("Robby-Einsatz speichern"):
+                # HIER NEU: Option für Inbetriebnahme hinzugefügt
+                modus = st.radio("Reinigungsprogramm / Aktion", ["Wand", "Boden", "Wand und Boden", "Treppe", "Inbetriebnahme / Saisonstart"])
+                
+                # Anzahl wird nur eingeblendet, wenn es eine echte Reinigung ist
+                if modus != "Inbetriebnahme / Saisonstart":
+                    anzahl = st.number_input("Anzahl der Durchgänge", min_value=1, value=1)
+                
+                robby_time_str = st.text_input("Robby-Zählerstand (Format hhh:mm:ss)", "000:00:00")
+                
+                if st.button("Robby-Daten speichern"):
                     secs = str_to_seconds(robby_time_str)
                     c = conn.cursor()
+                    # Zählerstand wird in jedem Fall erfasst (wichtig für den mathematischen Jahres-Anker!)
                     c.execute("INSERT INTO readings (date, device_id, value) VALUES (%s, %s, %s)", (datetime_input, int(active_robby['id'].values[0]), secs))
-                    c.execute("INSERT INTO activities (date, category, activity, details) VALUES (%s, %s, %s, %s)", (datetime_input, category, f"Robby: {modus}", f"{anzahl}x durchgeführt. Interner Stand: {robby_time_str}"))
+                    
+                    if modus == "Inbetriebnahme / Saisonstart":
+                        details_text = f"Inbetriebnahme-Zählerstand gesetzt auf: {robby_time_str}"
+                    else:
+                        details_text = f"{anzahl}x durchgeführt. Interner Stand: {robby_time_str}"
+                        
+                    c.execute("INSERT INTO activities (date, category, activity, details) VALUES (%s, %s, %s, %s)", (datetime_input, category, f"Robby: {modus}", details_text))
                     conn.commit()
                     st.success("Robby-Daten erfolgreich gespeichert!")
             else:
