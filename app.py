@@ -4,16 +4,29 @@ import psycopg2.extras
 import pandas as pd
 from datetime import datetime
 
+# --- NAVIGATION & PREMIUM-DESIGN (WERBUNG AUSBLENDEN) ---
+st.set_page_config(page_title="Bio-Pool Manager", layout="wide")
+
+# Dieser CSS-Code versteckt das Streamlit-Branding (Footer, Header und Menü)
+hide_style = """
+    <style>
+    #MainMenu {visibility: hidden;}
+    footer {visibility: hidden;}
+    header {visibility: hidden;}
+    </style>
+"""
+st.markdown(hide_style, unsafe_allow_html=True)
+
 # --- DATENBANK INITIALISIERUNG (NEON CLOUD) ---
 def get_db_connection():
-    # Holt sich die geheime Adresse sicher aus den Streamlit Cloud Einstellungen
     return psycopg2.connect(st.secrets["DATABASE_URL"])
 
-def init_db():
+# @st.cache_resource sorgt dafür, dass diese Funktion NUR EINMAL beim App-Start läuft
+@st.cache_resource
+def init_db_once():
     conn = get_db_connection()
     c = conn.cursor()
     
-    # Geräte-Tabelle (SERIAL statt AUTOINCREMENT für PostgreSQL)
     c.execute('''CREATE TABLE IF NOT EXISTS devices (
                     id SERIAL PRIMARY KEY,
                     type TEXT, 
@@ -22,7 +35,6 @@ def init_db():
                     initial_value REAL,
                     is_active INTEGER DEFAULT 1)''')
     
-    # Zählerstände
     c.execute('''CREATE TABLE IF NOT EXISTS readings (
                     id SERIAL PRIMARY KEY,
                     date TEXT,
@@ -30,7 +42,6 @@ def init_db():
                     value REAL, 
                     FOREIGN KEY(device_id) REFERENCES devices(id))''')
     
-    # Tätigkeiten
     c.execute('''CREATE TABLE IF NOT EXISTS activities (
                     id SERIAL PRIMARY KEY,
                     date TEXT,
@@ -38,7 +49,6 @@ def init_db():
                     activity TEXT,
                     details TEXT)''')
     
-    # Wasserwerte
     c.execute('''CREATE TABLE IF NOT EXISTS water_values (
                     id SERIAL PRIMARY KEY,
                     date TEXT,
@@ -52,7 +62,6 @@ def init_db():
                     temp REAL)''')
     conn.commit()
     
-    # Standard-Geräte anlegen, falls keine existieren
     c.execute("SELECT COUNT(*) FROM devices")
     if c.fetchone()[0] == 0:
         c.execute("INSERT INTO devices (type, name, start_date, initial_value, is_active) VALUES ('robby', 'Robby Standard', %s, 0, 1)", (datetime.now().strftime("%Y-%m-%d"),))
@@ -60,12 +69,13 @@ def init_db():
         conn.commit()
     c.close()
     conn.close()
+    return True
 
-# Erst initialisieren, wenn die App startet
+# Datenbank genau einmal im Hintergrund initialisieren
 try:
-    init_db()
+    init_db_once()
 except Exception as e:
-    st.error(f"Fehler bei der Datenbank-Verbindung. Bitte Secrets prüfen! Details: {e}")
+    st.error(f"Fehler bei der Datenbank-Verbindung. Details: {e}")
 
 # --- HILFSFUNKTIONEN ---
 def str_to_seconds(t_str):
@@ -83,8 +93,7 @@ def seconds_to_str(secs):
     s = int(secs % 60)
     return f"{h:02d}:{m:02d}:{s:02d}"
 
-# --- NAVIGATION ---
-st.set_page_config(page_title="Bio-Pool Manager", layout="wide")
+# --- SEITENMENÜ ---
 st.sidebar.title("🏊 Bio-Pool Manager")
 page = st.sidebar.radio("Navigation", ["📊 Dashboard", "📝 Eingabe Tätigkeiten", "🧪 Wasserwerte", "⚙️ Geräte-Manager"])
 
@@ -284,7 +293,7 @@ elif page == "📝 Eingabe Tätigkeiten":
                 
             robby_maint_time_str = st.text_input("Aktueller Robby-Zählerstand bei Wartung (Format hhh:mm:ss)", "000:00:00")
             
-            if st.button("Wartungsarbeit speichern"):
+            if st.button("Wartungsarbeit保存"):
                 secs = str_to_seconds(robby_maint_time_str)
                 c = conn.cursor()
                 c.execute("INSERT INTO readings (date, device_id, value) VALUES (%s, %s, %s)", (datetime_input, int(active_robby['id'].values[0]), secs))
@@ -297,7 +306,7 @@ elif page == "📝 Eingabe Tätigkeiten":
 
     elif category == "Sonstiges":
         free_text = st.text_area("Freie Eingabe / Notiz")
-        if st.button("Notiz speichern"):
+        if st.button("Notiz保存"):
             c = conn.cursor()
             c.execute("INSERT INTO activities (date, category, activity, details) VALUES (%s, %s, 'Freie Eingabe', %s)", (datetime_input, "Sonstiges", free_text))
             conn.commit()
@@ -339,7 +348,7 @@ elif page == "⚙️ Geräte-Manager":
     
     st.subheader("Neues Gerät hinzufügen")
     dev_type = st.selectbox("Gerätetyp", [("Robby", "robby"), ("Wasseruhr", "water_meter")], format_func=lambda x: x[0])
-    dev_name = kindness = st.text_input("Name/Modell des Geräts")
+    dev_name = st.text_input("Name/Modell des Geräts")
     init_val = st.number_input("Start-Zählerstand", min_value=0.0, value=0.0)
     
     if st.button("Gerät aktivieren"):
