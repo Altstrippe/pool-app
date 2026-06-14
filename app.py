@@ -156,7 +156,7 @@ if page == "📊 Dashboard":
     month_water = 0
     
     for dev_id in df_water_devices['id']:
-        dev_readings = df_water_readings[dev_readings['device_id'] == dev_id]
+        dev_readings = df_water_readings[df_water_readings['device_id'] == dev_id]
         if not dev_readings.empty:
             max_val = dev_readings['value'].max()
             init_val = df_water_devices[df_water_devices['id'] == dev_id]['initial_value'].values[0]
@@ -267,7 +267,7 @@ if page == "📊 Dashboard":
     else:
         st.info("Noch keine Wasserwerte erfasst.")
         
-    # --- NEU: CSV EXPORT BEREICH ---
+    # --- CSV EXPORT BEREICH ---
     st.markdown("---")
     st.markdown("### 📥 Daten-Export (CSV)")
     exp_col1, exp_col2, exp_col3 = st.columns(3)
@@ -354,4 +354,104 @@ elif page == "📝 Eingabe Tätigkeiten":
                 c = conn.cursor()
                 c.execute("INSERT INTO activities (date, category, activity, details) VALUES (%s, %s, %s, %s)", (datetime_input, category, act_type, f"{anzahl_phos} Stück getauscht"))
                 conn.commit()
-                st.
+                st.success("Wechsel dokumentiert!")
+        else:
+            details = st.text_input("Details (z.B. Dauer in Minuten)")
+            if st.button("Speichern"):
+                c = conn.cursor()
+                c.execute("INSERT INTO activities (date, category, activity, details) VALUES (%s, %s, %s, %s)", (datetime_input, category, act_type, details))
+                conn.commit()
+                st.success("Gespeichert!")
+
+    elif category == "🤖 Robby Wartung":
+        active_robby = pd.read_sql_query("SELECT id, name FROM devices WHERE type='robby' AND is_active=1", conn)
+        if not active_robby.empty:
+            st.info(f"Aktiver Roboter: {active_robby['name'].values[0]}")
+            
+            wartung_typ = st.selectbox("Art der Wartungsarbeit", [
+                "Wechsel Ansaugteller mit neuer Bürste",
+                "Wechsel Filterscheibe 110 µm",
+                "Wechsel Filterscheibe 45 µm",
+                "Einschicken zum Kundendienst",
+                "Freie Eingabe"
+            ])
+            
+            if wartung_typ == "Freie Eingabe":
+                wartung_typ = st.text_input("Eigene Beschreibung der Wartung")
+                
+            robby_maint_time_str = st.text_input("Aktueller Robby-Zählerstand bei Wartung (Format hhh:mm:ss)", "000:00:00")
+            
+            if st.button("Wartungsarbeit speichern"):
+                secs = str_to_seconds(robby_maint_time_str)
+                c = conn.cursor()
+                c.execute("INSERT INTO readings (date, device_id, value) VALUES (%s, %s, %s)", (datetime_input, int(active_robby['id'].values[0]), secs))
+                c.execute("INSERT INTO activities (date, category, activity, details) VALUES (%s, %s, %s, %s)", 
+                          (datetime_input, "Robby Wartung", wartung_typ, f"Bei Zählerstand: {robby_maint_time_str}"))
+                conn.commit()
+                st.success(f"Wartung '{wartung_typ}' erfolgreich dokumentiert!")
+        else:
+            st.error("Kein aktiver Robby im System definiert!")
+
+    elif category == "Sonstiges":
+        free_text = st.text_area("Freie Eingabe / Notiz")
+        if st.button("Notiz speichern"):
+            c = conn.cursor()
+            c.execute("INSERT INTO activities (date, category, activity, details) VALUES (%s, %s, 'Freie Eingabe', %s)", (datetime_input, "Sonstiges", free_text))
+            conn.commit()
+            st.success("Notiz gespeichert!")
+            
+    conn.close()
+
+# --- SEITE 3: WASSERWERTE ---
+elif page == "🧪 Wasserwerte":
+    st.title("🧪 Wasserwerte erfassen")
+    date_input = st.date_input("Messdatum", datetime.now().date()).strftime("%Y-%m-%d")
+    device = st.radio("Messgerät", ["PoolLab 2.0", "Homcoice PH Messgerät 5 in 1"])
+    ph = st.number_input("pH-Wert", min_value=0.0, max_value=14.0, value=7.4, step=0.1)
+    
+    phosphate, alkalinity, tds, ec, salt, temp, hardness = 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0
+    if device == "PoolLab 2.0":
+        phosphate = st.number_input("Phosphat (PO4) in mg/l", min_value=0.0, max_value=10.0, step=0.01)
+        alkalinity = st.number_input("Alkalinität (TA) in mg/l", min_value=0.0, max_value=300.0, step=1.0)
+        hardness = st.number_input("Wasserhärte (Gesamthärte °dH)", min_value=0.0, max_value=50.0, step=0.1)
+    elif device == "Homcoice PH Messgerät 5 in 1":
+        tds = st.number_input("TDS (ppm)", min_value=0.0, step=10.0)
+        ec = st.number_input("EC (Leitwert in µS/cm)", min_value=0.0, step=10.0)
+        salt = st.number_input("SALT (Salzgehalt %)", min_value=0.0, max_value=5.0, step=0.01)
+        temp = st.number_input("Temperatur (°C)", min_value=0.0, max_value=40.0, value=22.0, step=0.1)
+
+    if st.button("Wasserwerte speichern"):
+        conn = get_db_connection()
+        c = conn.cursor()
+        c.execute('''INSERT INTO water_values (date, device, ph, phosphate, alkalinity, tds, ec, salt, temp, hardness) 
+                     VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)''', 
+                  (date_input, device, ph, phosphate, alkalinity, tds, ec, salt, temp, hardness))
+        conn.commit()
+        conn.close()
+        st.success("Wasserwerte erfolgreich eingetragen!")
+
+# --- SEITE 4: GERÄTE-MANAGER ---
+elif page == "⚙️ Geräte-Manager":
+    st.title("⚙️ Geräte-Verwaltung")
+    conn = get_db_connection()
+    
+    st.subheader("Neues Gerät hinzufügen")
+    dev_type = st.selectbox("Gerätetyp", [("Robby", "robby"), ("Wasseruhr", "water_meter")], format_func=lambda x: x[0])
+    dev_name = st.text_input("Name/Modell des Geräts")
+    init_val = st.number_input("Start-Zählerstand", min_value=0.0, value=0.0)
+    
+    if st.button("Gerät aktivieren"):
+        if dev_name:
+            c = conn.cursor()
+            c.execute("UPDATE devices SET is_active=0 WHERE type=%s", (dev_type[1],))
+            c.execute("INSERT INTO devices (type, name, start_date, initial_value, is_active) VALUES (%s, %s, %s, %s, 1)",
+                      (dev_type[1], dev_name, datetime.now().strftime("%Y-%m-%d"), init_val))
+            conn.commit()
+            st.success(f"Das Gerät '{dev_name}' wurde registriert.")
+        else:
+            st.error("Bitte gib einen Namen ein.")
+            
+    st.markdown("---")
+    df_all_devices = pd.read_sql_query("SELECT id, type, name, start_date, initial_value, is_active FROM devices", conn)
+    st.dataframe(df_all_devices, use_container_width=True)
+    conn.close()
