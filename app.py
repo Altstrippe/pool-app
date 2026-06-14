@@ -4,15 +4,19 @@ import psycopg2.extras
 import pandas as pd
 from datetime import datetime
 
-# --- NAVIGATION & PREMIUM-DESIGN (WERBUNG AUSBLENDEN) ---
+# --- NAVIGATION & PREMIUM-DESIGN (NUR BRANDING AUSBLENDEN) ---
 st.set_page_config(page_title="Bio-Pool Manager", layout="wide")
 
-# Dieser CSS-Code versteckt das Streamlit-Branding (Footer, Header und Menü)
+# Dieses CSS ist jetzt "handy-sicher"
 hide_style = """
     <style>
+    /* Versteckt das Drei-Punkt-Menü oben rechts und den Footer unten */
     #MainMenu {visibility: hidden;}
     footer {visibility: hidden;}
-    header {visibility: hidden;}
+    /* Versteckt den Deploy-Button oben rechts */
+    [data-testid="stAppDeployButton"] {display: none;}
+    /* Versteckt die bunte Linie ganz oben */
+    [data-testid="stHeaderDecoration"] {display: none;}
     </style>
 """
 st.markdown(hide_style, unsafe_allow_html=True)
@@ -21,7 +25,6 @@ st.markdown(hide_style, unsafe_allow_html=True)
 def get_db_connection():
     return psycopg2.connect(st.secrets["DATABASE_URL"])
 
-# @st.cache_resource sorgt dafür, dass diese Funktion NUR EINMAL beim App-Start läuft
 @st.cache_resource
 def init_db_once():
     conn = get_db_connection()
@@ -71,7 +74,6 @@ def init_db_once():
     conn.close()
     return True
 
-# Datenbank genau einmal im Hintergrund initialisieren
 try:
     init_db_once()
 except Exception as e:
@@ -293,7 +295,7 @@ elif page == "📝 Eingabe Tätigkeiten":
                 
             robby_maint_time_str = st.text_input("Aktueller Robby-Zählerstand bei Wartung (Format hhh:mm:ss)", "000:00:00")
             
-            if st.button("Wartungsarbeit保存"):
+            if st.button("Wartungsarbeit speichern"):
                 secs = str_to_seconds(robby_maint_time_str)
                 c = conn.cursor()
                 c.execute("INSERT INTO readings (date, device_id, value) VALUES (%s, %s, %s)", (datetime_input, int(active_robby['id'].values[0]), secs))
@@ -306,7 +308,7 @@ elif page == "📝 Eingabe Tätigkeiten":
 
     elif category == "Sonstiges":
         free_text = st.text_area("Freie Eingabe / Notiz")
-        if st.button("Notiz保存"):
+        if st.button("Notiz speichern"):
             c = conn.cursor()
             c.execute("INSERT INTO activities (date, category, activity, details) VALUES (%s, %s, 'Freie Eingabe', %s)", (datetime_input, "Sonstiges", free_text))
             conn.commit()
@@ -336,33 +338,4 @@ elif page == "🧪 Wasserwerte":
         c = conn.cursor()
         c.execute('''INSERT INTO water_values (date, device, ph, phosphate, alkalinity, tds, ec, salt, temp) 
                      VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)''', 
-                  (date_input, device, ph, phosphate, alkalinity, tds, ec, salt, temp))
-        conn.commit()
-        conn.close()
-        st.success("Wasserwerte erfolgreich eingetragen!")
-
-# --- SEITE 4: GERÄTE-MANAGER ---
-elif page == "⚙️ Geräte-Manager":
-    st.title("⚙️ Geräte-Verwaltung")
-    conn = get_db_connection()
-    
-    st.subheader("Neues Gerät hinzufügen")
-    dev_type = st.selectbox("Gerätetyp", [("Robby", "robby"), ("Wasseruhr", "water_meter")], format_func=lambda x: x[0])
-    dev_name = st.text_input("Name/Modell des Geräts")
-    init_val = st.number_input("Start-Zählerstand", min_value=0.0, value=0.0)
-    
-    if st.button("Gerät aktivieren"):
-        if dev_name:
-            c = conn.cursor()
-            c.execute("UPDATE devices SET is_active=0 WHERE type=%s", (dev_type[1],))
-            c.execute("INSERT INTO devices (type, name, start_date, initial_value, is_active) VALUES (%s, %s, %s, %s, 1)",
-                      (dev_type[1], dev_name, datetime.now().strftime("%Y-%m-%d"), init_val))
-            conn.commit()
-            st.success(f"Das Gerät '{dev_name}' wurde registriert.")
-        else:
-            st.error("Bitte gib einen Namen ein.")
-            
-    st.markdown("---")
-    df_all_devices = pd.read_sql_query("SELECT id, type, name, start_date, initial_value, is_active FROM devices", conn)
-    st.dataframe(df_all_devices, use_container_width=True)
-    conn.close()
+                  (date_input, device, ph, phosphate, alkalinity, tds, ec, salt
