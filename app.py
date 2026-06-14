@@ -338,4 +338,33 @@ elif page == "🧪 Wasserwerte":
         c = conn.cursor()
         c.execute('''INSERT INTO water_values (date, device, ph, phosphate, alkalinity, tds, ec, salt, temp) 
                      VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)''', 
-                  (date_input, device, ph, phosphate, alkalinity, tds, ec, salt
+                  (date_input, device, ph, phosphate, alkalinity, tds, ec, salt, temp))
+        conn.commit()
+        conn.close()
+        st.success("Wasserwerte erfolgreich eingetragen!")
+
+# --- SEITE 4: GERÄTE-MANAGER ---
+elif page == "⚙️ Geräte-Manager":
+    st.title("⚙️ Geräte-Verwaltung")
+    conn = get_db_connection()
+    
+    st.subheader("Neues Gerät hinzufügen")
+    dev_type = st.selectbox("Gerätetyp", [("Robby", "robby"), ("Wasseruhr", "water_meter")], format_func=lambda x: x[0])
+    dev_name = st.text_input("Name/Modell des Geräts")
+    init_val = st.number_input("Start-Zählerstand", min_value=0.0, value=0.0)
+    
+    if st.button("Gerät aktivieren"):
+        if dev_name:
+            c = conn.cursor()
+            c.execute("UPDATE devices SET is_active=0 WHERE type=%s", (dev_type[1],))
+            c.execute("INSERT INTO devices (type, name, start_date, initial_value, is_active) VALUES (%s, %s, %s, %s, 1)",
+                      (dev_type[1], dev_name, datetime.now().strftime("%Y-%m-%d"), init_val))
+            conn.commit()
+            st.success(f"Das Gerät '{dev_name}' wurde registriert.")
+        else:
+            st.error("Bitte gib einen Namen ein.")
+            
+    st.markdown("---")
+    df_all_devices = pd.read_sql_query("SELECT id, type, name, start_date, initial_value, is_active FROM devices", conn)
+    st.dataframe(df_all_devices, use_container_width=True)
+    conn.close()
